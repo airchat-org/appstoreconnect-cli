@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Jet Lag Planner — circadian phase-shifting tool</title>
+<style>
+  :root {
+    --bg: #0e1116;
+    --panel: #171b22;
+    --panel-2: #1e242d;
+    --ink: #e6e9ee;
+    --muted: #9aa4b2;
+    --line: #2a313c;
+    --accent: #4f8cff;
+    --seek: #ffcc4d;      /* seek bright light */
+    --avoid: #6c63ff;     /* avoid light */
+    --sleep: #2b3340;     /* sleep */
+    --mela: #34d399;      /* melatonin */
+    --caf: #ff7a59;       /* caffeine */
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 28px 20px 80px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .panel {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 12px; padding: 20px; margin-bottom: 22px;
+  }
+  .panel h2 { font-size: 16px; margin: 0 0 16px; letter-spacing: .02em; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px 18px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; text-transform: uppercase; letter-spacing: .04em; }
+  input[type="time"], input[type="number"], select {
+    width: 100%; background: var(--panel-2); color: var(--ink);
+    border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; font-size: 14px;
+  }
+  .row-inline { display: flex; align-items: center; gap: 8px; }
+  .row-inline input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); }
+  .row-inline label { margin: 0; text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--ink); }
+  button {
+    background: var(--accent); color: #fff; border: 0; border-radius: 9px;
+    padding: 11px 20px; font-size: 15px; font-weight: 600; cursor: pointer; margin-top: 18px;
+  }
+  button:hover { filter: brightness(1.08); }
+
+  .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; }
+  .stat { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .stat .k { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .stat .v { font-size: 20px; font-weight: 700; margin-top: 4px; }
+  .stat .v.small { font-size: 15px; font-weight: 600; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; margin: 4px 0 18px; font-size: 13px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { width: 14px; height: 14px; border-radius: 3px; display: inline-block; }
+
+  .day { margin-bottom: 16px; }
+  .day-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+  .day-head .title { font-weight: 600; }
+  .day-head .loc { font-size: 12px; color: var(--muted); }
+  .timeline {
+    position: relative; height: 38px; background: var(--panel-2);
+    border: 1px solid var(--line); border-radius: 8px; overflow: hidden;
+  }
+  .band { position: absolute; top: 0; height: 100%; opacity: .9; }
+  .tick { position: absolute; top: 0; height: 100%; border-left: 1px solid rgba(255,255,255,.05); }
+  .marker { position: absolute; top: 0; height: 100%; width: 2px; background: var(--mela); }
+  .marker::after {
+    content: "☾"; position: absolute; top: -2px; left: -6px; font-size: 12px; color: var(--mela);
+  }
+  .axis { position: relative; height: 16px; margin-top: 4px; font-size: 10px; color: var(--muted); }
+  .axis span { position: absolute; transform: translateX(-50%); }
+  .notes { font-size: 13px; color: var(--muted); margin-top: 6px; }
+  .notes b { color: var(--ink); font-weight: 600; }
+
+  details { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 0 20px; margin-bottom: 22px; }
+  details summary { cursor: pointer; padding: 18px 0; font-size: 16px; font-weight: 600; }
+  details[open] summary { border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+  details p, details li { color: var(--muted); }
+  details b { color: var(--ink); }
+  code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  .warn { color: #ffb454; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Jet Lag Planner</h1>
+  <p class="sub">A circadian phase-shifting planner built on the light/melatonin Phase Response Curve — the same science behind apps like Timeshifter.</p>
+
+  <div class="panel">
+    <h2>Your trip</h2>
+    <div class="grid">
+      <div>
+        <label>Normal bedtime (home)</label>
+        <input type="time" id="bedtime" value="23:00" />
+      </div>
+      <div>
+        <label>Normal wake time (home)</label>
+        <input type="time" id="waketime" value="07:00" />
+      </div>
+      <div>
+        <label>Home UTC offset</label>
+        <select id="originTz"></select>
+      </div>
+      <div>
+        <label>Destination UTC offset</label>
+        <select id="destTz"></select>
+      </div>
+      <div>
+        <label>Days you can adjust before flying</label>
+        <input type="number" id="preDays" value="2" min="0" max="4" />
+      </div>
+    </div>
+    <div class="grid" style="margin-top:16px">
+      <div class="row-inline"><input type="checkbox" id="useMela" checked /><label for="useMela">Use melatonin (0.5 mg)</label></div>
+      <div class="row-inline"><input type="checkbox" id="useCaf" checked /><label for="useCaf">Use caffeine strategically</label></div>
+    </div>
+    <button id="go">Build my plan</button>
+  </div>
+
+  <div id="result"></div>
+
+  <details>
+    <summary>How this works (the science &amp; the algorithm)</summary>
+    <p>Your body runs on an internal ~24-hour clock in the brain's <b>suprachiasmatic nucleus</b>. Its anchor point is the
+       <b>core body-temperature minimum (CBTmin)</b>, which sits roughly <b>2 hours before your habitual wake time</b>. Jet lag is
+       simply your CBTmin being in the wrong place relative to the destination's clock.</p>
+    <p>Light is the master signal that moves the clock, and it follows a <b>Phase Response Curve (PRC)</b>:</p>
+    <ul>
+      <li>Bright light <b>after</b> CBTmin (your biological morning) <b>advances</b> the clock — shifts you earlier.</li>
+      <li>Bright light <b>before</b> CBTmin (your biological evening/night) <b>delays</b> the clock — shifts you later.</li>
+      <li>Light on the wrong side of CBTmin pushes you the wrong way — hence the <b>avoid-light</b> windows.</li>
+    </ul>
+    <p>Melatonin has a roughly opposite PRC: a small dose in the <b>biological evening advances</b> you; in the morning it delays you.</p>
+    <p>The clock can only move so fast: about <b>1 hour/day advancing</b> (harder — eastward) and up to <b>~1.5 hours/day delaying</b>
+       (easier — westward). That's why flying east hurts more, and why for very large eastward jumps it's sometimes faster to delay "the long way round".</p>
+    <p><b>The algorithm, step by step:</b></p>
+    <ol>
+      <li>Estimate current CBTmin = <code>wake − 2h</code>, and express it in destination clock time (add the time-zone difference).</li>
+      <li>Target CBTmin = <code>wake − 2h</code> in the destination zone.</li>
+      <li>Measure the gap both ways round the 24h circle; divide each by its rate (advance 1.0, delay 1.5 h/day) and pick the direction needing fewer days.</li>
+      <li>Each day, move CBTmin one step (the rate) toward target, and from that new CBTmin place the seek-light, avoid-light, melatonin and caffeine windows per the PRC.</li>
+      <li>Shift bed/wake times in lock-step so your sleep schedule lands on local time as your clock arrives.</li>
+    </ol>
+    <p class="warn">This is an educational tool, not medical advice. Light timing matters most; melatonin and caffeine use should fit your own health needs.</p>
+  </details>
+
+  <p class="sub" style="font-size:12px">Open this file in any browser. Nothing is sent anywhere — it runs entirely on your device.</p>
+</div>
+
+<script>
+"use strict";
+
+// ---------- helpers ----------
+const mod24 = h => ((h % 24) + 24) % 24;
+const pad = n => String(n).padStart(2, "0");
+const fmt = h => { h = mod24(h); let m = Math.round(h * 60); let hh = Math.floor(m / 60) % 24; let mm = m % 60; return pad(hh) + ":" + pad(mm); };
+const parseTime = s => { const [h, m] = s.split(":").map(Number); return h + m / 60; };
+
+// Populate UTC offset selectors (-12 .. +14)
+(function fillTz() {
+  const o = document.getElementById("originTz");
+  const d = document.getElementById("destTz");
+  for (let off = -12; off <= 14; off++) {
+    const label = "UTC" + (off >= 0 ? "+" + off : off);
+    o.add(new Option(label, off));
+    d.add(new Option(label, off));
+  }
+  o.value = "0";   // example: London
+  d.value = "9";   // example: Tokyo  (eastward, advance)
+})();
+
+// ---------- core algorithm ----------
+function buildPlan(cfg) {
+  const ADV_RATE = 1.0;   // hours/day the clock can advance (earlier)
+  const DEL_RATE = 1.5;   // hours/day the clock can delay (later)
+
+  const sleepDur = mod24(cfg.wake - cfg.bed);           // hours of sleep
+  const tzDiff = cfg.destTz - cfg.originTz;             // + = east
+
+  // CBTmin ~ 2h before wake. Current value, expressed on the destination clock.
+  const cbtNow = mod24(cfg.wake - 2 + tzDiff);
+  const cbtTarget = mod24(cfg.wake - 2);               // where we want it (dest clock)
+
+  const advHours = mod24(cbtNow - cbtTarget);          // move earlier by this much
+  const delHours = mod24(cbtTarget - cbtNow);          // move later by this much
+  const advDays = advHours / ADV_RATE;
+  const delDays = delHours / DEL_RATE;
+
+  const advancing = advDays <= delDays;
+  const rate = advancing ? ADV_RATE : DEL_RATE;
+  const totalShift = advancing ? advHours : delHours;
+  const nDays = Math.max(1, Math.ceil(totalShift / rate));
+
+  const days = [];
+  for (let i = 1; i <= nDays; i++) {
+    const shift = Math.min(i * rate, totalShift);
+    const cbt = advancing ? cbtNow - shift : cbtNow + shift;   // dest-clock CBTmin (may be <0 or >24)
+
+    const wake = cbt + 2;
+    const bed = wake - sleepDur;
+
+    // Light windows from the PRC, framed as actionable waking-hour advice.
+    // Advancing: light AFTER CBTmin (morning) advances; light BEFORE it (evening) delays.
+    // Delaying:  light BEFORE CBTmin (evening) delays; light AFTER it (morning) advances.
+    let seek, avoid;
+    if (advancing) {
+      seek  = [wake,     wake + 4];    // morning daylight -> advances
+      avoid = [bed - 3,  bed];         // dim the evening -> evening light would delay
+    } else {
+      seek  = [bed - 4,  bed];         // bright evening, stay up -> delays
+      avoid = [wake,     wake + 3];    // sunglasses on waking -> morning light would advance
+    }
+
+    // Melatonin (optional).
+    let mela = null;
+    if (cfg.useMela) {
+      mela = advancing ? bed - 2     // evening dose advances
+                       : wake;        // morning dose delays (use with caution)
+    }
+
+    // Caffeine OK window: from wake until 6h before bed.
+    let caf = null;
+    if (cfg.useCaf) caf = [wake, bed - 6];
+
+    // Which calendar context is this day in?
+    const beforeFlight = i <= cfg.preDays;
+    const displayOffset = beforeFlight ? -tzDiff : 0;   // convert dest-clock -> home clock for pre-flight days
+
+    days.push({ i, advancing, cbt, wake, bed, seek, avoid, mela, caf, beforeFlight, displayOffset, shift });
+  }
+
+  return { advancing, tzDiff, totalShift, nDays, sleepDur, cbtNow, cbtTarget, days };
+}
+
+// ---------- rendering ----------
+function band(start, end, color, title) {
+  // returns one or two absolutely-positioned divs (handles midnight wrap)
+  start = mod24(start); end = mod24(end);
+  const seg = (s, e) => `<div class="band" title="${title}" style="left:${(s/24*100).toFixed(3)}%;width:${((e-s)/24*100).toFixed(3)}%;background:${color}"></div>`;
+  if (Math.abs(end - start) < 0.001) return "";
+  if (end > start) return seg(start, end);
+  return seg(start, 24) + seg(0, end);
+}
+
+function marker(h, color, title) {
+  return `<div class="marker" title="${title}" style="left:${(mod24(h)/24*100).toFixed(3)}%;background:${color}"></div>`;
+}
+
+function renderPlan(p) {
+  const el = document.getElementById("result");
+  if (p.totalShift < 0.5) {
+    el.innerHTML = `<div class="panel"><h2>No real shift needed</h2><p class="sub">The time difference is small enough that your body barely needs to move. Just adopt local meal and sleep times on arrival and get morning daylight.</p></div>`;
+    return;
+  }
+
+  const dirWord = p.advancing ? "Advance (shift earlier)" : "Delay (shift later)";
+  const geo = p.tzDiff > 0 ? "eastward" : "westward";
+
+  let html = `
+    <div class="panel">
+      <h2>Your plan</h2>
+      <div class="summary">
+        <div class="stat"><div class="k">Direction</div><div class="v small">${dirWord}</div></div>
+        <div class="stat"><div class="k">Travel</div><div class="v small">${geo} · ${p.tzDiff>=0?"+":""}${p.tzDiff}h zones</div></div>
+        <div class="stat"><div class="k">Total clock shift</div><div class="v">${p.totalShift.toFixed(1)} h</div></div>
+        <div class="stat"><div class="k">Days to adapt</div><div class="v">${p.nDays}</div></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Day-by-day timeline</h2>
+      <div class="legend">
+        <span><i class="swatch" style="background:var(--sleep)"></i>Sleep</span>
+        <span><i class="swatch" style="background:var(--seek)"></i>Seek bright light</span>
+        <span><i class="swatch" style="background:var(--avoid)"></i>Avoid light (sunglasses / dim)</span>
+        <span><i class="swatch" style="background:var(--mela)"></i>Melatonin ☾</span>
+        <span><i class="swatch" style="background:var(--caf)"></i>Caffeine OK</span>
+      </div>`;
+
+  const axis = `<div class="axis">${[0,6,12,18,24].map(h=>`<span style="left:${h/24*100}%">${pad(h%24)}:00</span>`).join("")}</div>`;
+
+  for (const d of p.days) {
+    const off = d.displayOffset;
+    const loc = d.beforeFlight ? "at home · home clock" : "at destination · local clock";
+    const dayLabel = d.beforeFlight ? `Day ${d.i} — before you fly` : `Day ${d.i}`;
+
+    // bands (apply display offset so pre-flight days read in home clock)
+    let bands = "";
+    bands += band(d.bed + off, d.wake + off, "var(--sleep)", "Sleep");
+    if (d.caf) bands += band(d.caf[0] + off, d.caf[1] + off, "var(--caf)", "Caffeine OK");
+    bands += band(d.avoid[0] + off, d.avoid[1] + off, "var(--avoid)", "Avoid light");
+    bands += band(d.seek[0] + off, d.seek[1] + off, "var(--seek)", "Seek bright light");
+    if (d.mela !== null) bands += marker(d.mela + off, "var(--mela)", "Melatonin");
+
+    // text notes
+    const melaTxt = d.mela !== null
+      ? (d.advancing
+          ? `Take <b>0.5 mg melatonin</b> at <b>${fmt(d.mela + off)}</b>.`
+          : `<span class="warn">Optional:</span> 0.5 mg melatonin at <b>${fmt(d.mela + off)}</b> (morning dose; sedating — skip if driving).`)
+      : "";
+    const cafTxt = d.caf ? `Caffeine OK <b>${fmt(d.caf[0]+off)}–${fmt(d.caf[1]+off)}</b>, none after.` : "";
+
+    html += `
+      <div class="day">
+        <div class="day-head"><span class="title">${dayLabel}</span><span class="loc">${loc}</span></div>
+        <div class="timeline">
+          ${[0,6,12,18].map(h=>`<div class="tick" style="left:${h/24*100}%"></div>`).join("")}
+          ${bands}
+        </div>
+        ${axis}
+        <div class="notes">
+          Sleep <b>${fmt(d.bed+off)}–${fmt(d.wake+off)}</b> ·
+          Seek light <b>${fmt(d.seek[0]+off)}–${fmt(d.seek[1]+off)}</b> ·
+          Avoid light <b>${fmt(d.avoid[0]+off)}–${fmt(d.avoid[1]+off)}</b>
+          ${melaTxt ? "· " + melaTxt : ""}
+          ${cafTxt ? "<br>" + cafTxt : ""}
+        </div>
+      </div>`;
+  }
+
+  html += `</div>`;
+  el.innerHTML = html;
+}
+
+// ---------- wire up ----------
+function run() {
+  const cfg = {
+    bed: parseTime(document.getElementById("bedtime").value),
+    wake: parseTime(document.getElementById("waketime").value),
+    originTz: Number(document.getElementById("originTz").value),
+    destTz: Number(document.getElementById("destTz").value),
+    preDays: Number(document.getElementById("preDays").value),
+    useMela: document.getElementById("useMela").checked,
+    useCaf: document.getElementById("useCaf").checked,
+  };
+  renderPlan(buildPlan(cfg));
+}
+
+document.getElementById("go").addEventListener("click", run);
+run(); // show an example plan on load
+</script>
+</body>
+</html>
